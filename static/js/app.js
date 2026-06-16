@@ -57,6 +57,25 @@ function setupEventListeners() {
     
     // Tweet selected items
     tweetSelectedBtn.addEventListener('click', tweetSelectedItems);
+
+    // Theme Toggle setup
+    const themeToggle = document.getElementById('theme-toggle');
+    const currentTheme = localStorage.getItem('theme') || 'dark';
+    
+    if (currentTheme === 'light') {
+        document.body.classList.add('light-theme');
+        themeToggle.checked = true;
+    }
+    
+    themeToggle.addEventListener('change', (e) => {
+        if (e.target.checked) {
+            document.body.classList.add('light-theme');
+            localStorage.setItem('theme', 'light');
+        } else {
+            document.body.classList.remove('light-theme');
+            localStorage.setItem('theme', 'dark');
+        }
+    });
 }
 
 // Fetch releases from API
@@ -168,8 +187,16 @@ function createReleaseCard(item) {
                 ${item.content_html}
             </div>
             <div class="card-actions">
+                <button class="btn-utility-sm btn-copy" onclick="copyCardText('${item.id}', this)" title="クリップボードにコピー">
+                    <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                    <span>コピー</span>
+                </button>
+                <button class="btn-utility-sm btn-csv" onclick="exportCardToCSV('${item.id}')" title="CSVにエクスポート">
+                    <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    <span>CSV出力</span>
+                </button>
                 <button class="btn-tweet-sm" onclick="tweetSingleItem('${item.id}')">
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
                     <span>ツイート</span>
                 </button>
             </div>
@@ -279,3 +306,49 @@ function tweetSelectedItems() {
     const intentUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(tweetText)}&url=${encodeURIComponent(url)}`;
     window.open(intentUrl, '_blank');
 }
+
+// Copy single release note text to clipboard
+window.copyCardText = function(id, btn) {
+    const release = releasesData.find(r => r.id === id);
+    if (!release) return;
+    
+    const textToCopy = `BigQuery Release Note (${release.date}) - [${release.type}]\n${release.content_text}\nLink: ${release.link || 'https://cloud.google.com/bigquery/docs/release-notes'}`;
+    
+    navigator.clipboard.writeText(textToCopy).then(() => {
+        // Visual feedback
+        const origContent = btn.innerHTML;
+        btn.classList.add('success');
+        btn.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" style="color:var(--color-feat);"><polyline points="20 6 9 17 4 12"></polyline></svg><span>コピー済</span>`;
+        setTimeout(() => {
+            btn.classList.remove('success');
+            btn.innerHTML = origContent;
+        }, 2000);
+    }).catch(err => {
+        console.error('Copy failed:', err);
+        alert('コピーに失敗しました。');
+    });
+};
+
+// Export single release note to CSV
+window.exportCardToCSV = function(id) {
+    const release = releasesData.find(r => r.id === id);
+    if (!release) return;
+    
+    const headers = ['Date', 'Type', 'Content', 'Link'];
+    const escapeCSV = val => `"${String(val).replace(/"/g, '""')}"`;
+    const row = [release.date, release.type, release.content_text, release.link || ''];
+    
+    const csvContent = "\uFEFF" // UTF-8 BOM for Japanese Excel compatibility
+        + headers.map(escapeCSV).join(',') + '\r\n'
+        + row.map(escapeCSV).join(',');
+    
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    link.setAttribute('href', url);
+    link.setAttribute('download', `bq_release_${release.date.replace(/[\s,]+/g, '_')}_${release.type}.csv`);
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+};
